@@ -1,0 +1,70 @@
+name: Deploy
+
+# Starts automatically after "Publish Image" succeeds on main.
+# Can also be started by hand with a chosen commit SHA -> this is how you ROLL BACK (Lab 7).
+on:
+  workflow_run:
+    workflows: ["Publish Image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full commit SHA whose image should be deployed (rollback)"
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  # the image tag that will be deployed everywhere in this run
+  IMAGE_SHA: ${{ inputs.sha || github.event.workflow_run.head_sha }}
+
+jobs:
+  # ----------------------------------------------------------------- staging (automatic)
+  deploy-staging:
+    name: Deploy to staging
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4   # scripts + deploy action come from the default branch
+
+      - name: Deploy
+        uses: ./.github/actions/deploy
+        with:
+          environment: staging
+          image-sha: ${{ env.IMAGE_SHA }}
+          deploy-mode: ${{ vars.DEPLOY_MODE || 'simulate' }}
+          deploy-hook: ${{ secrets.DEPLOY_HOOK_URL }}
+          app-url: ${{ vars.APP_URL }}
+          api-key: ${{ secrets.APP_API_KEY }}
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
+          registry-user: ${{ github.actor }}
+
+  # ----------------------------------------------------------------- production (needs approval)
+  # The "production" environment has Required reviewers -> the job pauses until someone approves.
+  deploy-production:
+    name: Deploy to production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4   # scripts + deploy action come from the default branch
+
+      - name: Deploy
+        uses: ./.github/actions/deploy
+        with:
+          environment: production
+          image-sha: ${{ env.IMAGE_SHA }}
+          deploy-mode: ${{ vars.DEPLOY_MODE || 'simulate' }}
+          deploy-hook: ${{ secrets.DEPLOY_HOOK_URL }}
+          app-url: ${{ vars.APP_URL }}
+          api-key: ${{ secrets.APP_API_KEY }}
+          registry-token: ${{ secrets.GITHUB_TOKEN }}
+          registry-user: ${{ github.actor }}

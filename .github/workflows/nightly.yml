@@ -1,0 +1,26 @@
+name: Nightly checks
+
+# Lab 7 extra: run the tests and a dependency audit every night, even if nobody pushed code
+on:
+  schedule:
+    - cron: "0 2 * * *"      # 02:00 UTC every day
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - run: pip install -r requirements-dev.txt pip-audit
+      - run: pytest --cov --cov-fail-under=85
+      - run: pip-audit -r requirements.txt

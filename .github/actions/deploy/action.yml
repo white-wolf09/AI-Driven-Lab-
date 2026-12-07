@@ -1,0 +1,88 @@
+name: Deploy and smoke test
+description: Reusable deploy step (simulated or via a deploy hook) followed by a smoke test.
+
+inputs:
+  environment:
+    description: staging or production
+    required: true
+  image-sha:
+    description: commit SHA used as the image tag
+    required: true
+  deploy-mode:
+    description: simulate | hook
+    required: true
+  deploy-hook:
+    description: Deploy hook URL (secret). Only used when deploy-mode is hook.
+    required: false
+  app-url:
+    description: Public URL of the deployed app. Only used when deploy-mode is hook.
+    required: false
+  api-key:
+    description: Value for APP_API_KEY (secret, differs per environment)
+    required: false
+  registry-token:
+    required: true
+  registry-user:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs and work out image name
+      shell: bash
+      env:
+        IMAGE_SHA: ${{ inputs.image-sha }}
+        TARGET_ENV: ${{ inputs.environment }}
+      run: |
+        # Reject anything that is not a full 40-character commit SHA (also blocks script injection)
+        if ! [[ "$IMAGE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::image-sha must be a full 40-character commit SHA"; exit 1
+        fi
+        if [[ "$TARGET_ENV" != "staging" && "$TARGET_ENV" != "production" ]]; then
+          echo "::error::environment must be staging or production"; exit 1
+        fi
+        echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${IMAGE_SHA}" >> "$GITHUB_ENV"
+        echo "IMAGE_SHA=${IMAGE_SHA}" >> "$GITHUB_ENV"
+        echo "TARGET_ENV=${TARGET_ENV}" >> "$GITHUB_ENV"
+
+    # ---- Option A: simulated deployment. Pulls and runs the real published image on the runner. ----
+    - name: Simulated deploy (pull image and run it)
+      if: inputs.deploy-mode == 'simulate'
+      shell: bash
+      env:
+        REGISTRY_TOKEN: ${{ inputs.registry-token }}
+        REGISTRY_USER: ${{ inputs.registry-user }}
+        APP_API_KEY: ${{ inputs.api-key }}
+      run: |
+        echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
+        docker pull "$IMAGE"
+        docker rm -f app 2>/dev/null || true
+        docker run -d --name app -p 8080:8000 -e APP_ENV="$TARGET_ENV" -e APP_API_KEY "$IMAGE"
+
+    - name: Smoke test (simulated)
+      if: inputs.deploy-mode == 'simulate'
+      shell: bash
+      run: ./scripts/smoke_test.sh http://localhost:8080 "$IMAGE_SHA" "$TARGET_ENV"
+
+    # ---- Option B: real deployment through a hosting platform's deploy hook (e.g. Render) ----
+    - name: Trigger deploy hook
+      if: inputs.deploy-mode == 'hook'
+      shell: bash
+      env:
+        DEPLOY_HOOK: ${{ inputs.deploy-hook }}
+      run: |
+        # The hook URL is a secret: never echo it.
+        curl -fsS -X POST "${DEPLOY_HOOK}&imgURL=${IMAGE}" > /dev/null
+        echo "Deploy requested for ${IMAGE}"
+
+    - name: Smoke test (deployed app)
+      if: inputs.deploy-mode == 'hook'
+      shell: bash
+      env:
+        APP_URL: ${{ inputs.app-url }}
+      run: ./scripts/smoke_test.sh "$APP_URL" "$IMAGE_SHA" "$TARGET_ENV"
+
+    - name: Show container logs on failure
+      if: failure() && inputs.deploy-mode == 'simulate'
+      shell: bash
+      run: docker logs app || true
