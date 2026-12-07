@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Which commit this image was built from (shown by GET /info)
 ARG APP_VERSION=dev
