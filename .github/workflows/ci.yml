@@ -28,7 +28,7 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -61,7 +61,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test                             # Lab 3: runs only if the tests pass
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -75,7 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test                             # only after the tests pass
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build --build-arg APP_VERSION=${{ github.sha }} -t notes-api:ci .
@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build and start the app container
         run: |
